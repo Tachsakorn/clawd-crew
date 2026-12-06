@@ -61,6 +61,12 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.tool.call(plan as never)
 
     expect(await $.tool.call({ tool: TOOL, start: 2, note: 'reading the lexer' } as never)).toMatchObject({ result: 'ok: 1/3 done' })
+    const mid = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: band })
+    if (surface === 'terminal') expect(await mid.find({ type: 'Text', text: /━/ })).toBeDefined()
+    else expect(await mid.find({ type: 'Svg' })).toBeDefined()
+    expect(await mid.findAll({ type: 'Button' })).toHaveLength(0)
+    await mid.unmount()
+
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'clawd-crew', props: pane })
     expect(await ui.find({ text: /Done · 1/ })).toBeDefined()
     expect(await ui.find({ text: /of session/ })).toBeDefined()
@@ -71,7 +77,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(String((await $.tool.call({ tool: TOOL, finish: true } as never)).result)).toMatch(/^ok: 3\/3 done · 4 reports · 0 new tokens/)
 
     const bar = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: band })
-    expect(await bar.find({ text: /3\/3 · done/ })).toBeDefined()
+    expect(await bar.find({ type: 'Text', text: /━/ })).toBeUndefined()
+    expect(await bar.find({ type: 'Svg' })).toBeUndefined()
     await bar.unmount()
   })
 

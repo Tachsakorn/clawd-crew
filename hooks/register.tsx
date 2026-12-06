@@ -274,6 +274,9 @@ const bar = (width: number, ratio: number, color: string): string => {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="6" viewBox="0 0 ${w} 6"><rect width="${w}" height="6" rx="3" fill="#888" fill-opacity=".28"/>${fill > 0 ? `<rect width="${Math.max(6, fill)}" height="6" rx="3" fill="${color}"/>` : ''}</svg>`
 }
 
+const overallRatio = (j: Job, at: number): number =>
+  j.tasks.length === 0 ? 0 : j.tasks.reduce((sum, t) => sum + (t.status === 'failed' ? 1 : taskRatio(t, at)), 0) / j.tasks.length
+
 // A running piece fills by time against its estimate, and waits near the end when it runs over.
 const taskRatio = (t: Task, at: number): number =>
   t.status === 'done' ? 1 : t.status === 'running' ? Math.min(0.95, taskSec(t, at) / Math.max(1, t.estSec)) : 0
@@ -591,7 +594,7 @@ export const register: Register = on => {
             const Svg = svg
             return (
               <Svg
-                source={bar(width, doneCount(j) / j.tasks.length, ACCENT)}
+                source={bar(width, overallRatio(j, at), ACCENT)}
                 alt={`${doneCount(j)} of ${j.tasks.length} done`}
                 width={width}
                 height={6}
@@ -618,30 +621,22 @@ export const register: Register = on => {
     )
   })
 
-  // One slim row above the prompt while a job runs, and until it is dismissed.
+  // Above the prompt: one progress bar while a job runs, nothing else. The pane holds the detail.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const j: Job | null = await read($, job)
-    if (!j || e.props.hasSurvey) return next(e)
-    const { Box, Text, Button } = $.ui.resolve(e)
+    if (!j || j.endedAt !== undefined || e.props.hasSurvey) return next(e)
+    const ui = $.ui.resolve(e)
     const at = Math.max(await read($, now), j.startedAt)
-    const current = j.tasks.find(t => t.status === 'running')
-    const share = jobShare(j)
-    const parts = [
-      `${doneCount(j)}/${j.tasks.length}`,
-      current ? `${ROLE_NAME[current.role]}: ${current.title}` : j.endedAt !== undefined ? 'done' : 'paused',
-      timeLine(j, at),
-      ...(share ? [`${fmtShare(share)} of session`] : []),
-    ]
-
-    return (
-      <Box flexDirection="row" gap={1} alignItems="center">
-        <Text color={ACCENT} weight="semibold">
-          {j.title}
-        </Text>
-        <Text dimColor>{parts.join(' · ')}</Text>
-        <Button key="clawd-open" label="Crew" plain onPress={() => void togglePane($)} />
-        <Button key="clawd-dismiss" label="✕" plain onPress={() => update($, job, () => null)} />
-      </Box>
-    )
+    const ratio = overallRatio(j, at)
+    const label = `${Math.round(ratio * 100)}% · ${doneCount(j)} of ${j.tasks.length} done`
+    const width = Math.max(120, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
+    if ('Svg' in ui && e.surface !== 'terminal') {
+      const Svg = ui.Svg
+      return <Svg source={bar(width, ratio, ACCENT)} alt={label} width={width} height={6} />
+    }
+    const cols = Math.max(10, (e.props.bodyColumns || 40) - 2)
+    const filled = Math.round(cols * ratio)
+    const { Text } = ui
+    return <Text color={ACCENT}>{'━'.repeat(filled)}<Text dimColor>{'━'.repeat(cols - filled)}</Text></Text>
   })
 }
