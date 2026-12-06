@@ -1,0 +1,128 @@
+import { expect, test } from 'claude-code/testing'
+
+const PLUGIN = 'clawd-crew'
+const TOOL = 'mcp__clawd-crew__crew'
+
+const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
+const band = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 4, bodyColumns: 100, scroll: { offset: 0, bodyRows: 4 }, view: {} }
+
+// Each hook here stands for the engine beneath the mod.
+type On = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
+
+const engine = (on: On, opened: string[] = []) => {
+  let at = 1_000_000
+  on('clock.now', () => ({ value: (at += 1000) }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { window: 200000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 12 + Math.floor((at - 1_000_000) / 3000) }], cost: { usd: (at - 1_000_000) / 10000 } } as never,
+  }))
+  const kept = new Map<string, unknown>()
+  on('store.get', (_$, e) => ({ value: kept.get(e.key) as never }))
+  on('store.set', (_$, e) => {
+    kept.set(e.key, e.value)
+    return { value: { isSet: true } as never }
+  })
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.open', (_$, e) => {
+    opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+}
+
+const plan = {
+  tool: TOOL,
+  plan: {
+    title: 'Ship the thing',
+    tasks: [
+      { title: 'Find the cause', role: 'detective', minutes: 2 },
+      { title: 'Fix the parser', role: 'developer', minutes: 5 },
+      { title: 'Run the tests', role: 'tester', minutes: 1 },
+    ],
+  },
+} as const
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: a plan opens the panel and queues the pieces`, async ($, on) => {
+    const opened: string[] = []
+    engine(on, opened)
+
+    expect(await $.tool.call(plan as never)).toMatchObject({ result: 'ok: 3 pieces, piece 1 started' })
+    expect(opened).toEqual(['clawd-crew'])
+
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'clawd-crew', props: pane })
+    expect(await ui.find({ text: /Ship the thing/ })).toBeDefined()
+    expect(await ui.find({ text: /Working · 1/ })).toBeDefined()
+    expect(await ui.find({ text: /Queue · 2/ })).toBeDefined()
+    expect(await ui.find({ text: /1\. Find the cause/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test(`${surface}: starting a piece closes the one before, and finish closes the job`, async ($, on) => {
+    engine(on)
+    await $.tool.call(plan as never)
+
+    expect(await $.tool.call({ tool: TOOL, start: 2, note: 'reading the lexer' } as never)).toMatchObject({ result: 'ok: 1/3 done' })
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'clawd-crew', props: pane })
+    expect(await ui.find({ text: /Done · 1/ })).toBeDefined()
+    expect(await ui.find({ text: /of session/ })).toBeDefined()
+    expect(await ui.find({ text: /Queue · 1/ })).toBeDefined()
+    await ui.unmount()
+
+    expect(await $.tool.call({ tool: TOOL, fail: 2, start: 3 } as never)).toMatchObject({ result: 'ok: 2/3 done' })
+    expect(String((await $.tool.call({ tool: TOOL, finish: true } as never)).result)).toMatch(/^ok: 3\/3 done · 4 reports · 0 new tokens/)
+
+    const bar = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: band })
+    expect(await bar.find({ text: /3\/3 · done/ })).toBeDefined()
+    await bar.unmount()
+  })
+
+  test(`${surface}: input outside the schema cannot break the drawing`, async ($, on) => {
+    engine(on)
+    const tasks = [
+      { title: 'Odd role', role: '__proto__', minutes: -5 },
+      { title: '', role: 'tester', minutes: 1 },
+      'not a task',
+      ...Array.from({ length: 200 }, (_, i) => ({ title: `Task ${i}`, role: 'writer', minutes: 1e9 })),
+    ]
+    expect(await $.tool.call({ tool: TOOL, plan: { title: 'x'.repeat(500), tasks } } as never)).toMatchObject({
+      result: 'ok: 28 pieces, piece 1 started',
+    })
+    expect(await $.tool.call({ tool: TOOL, start: 999 } as never)).toMatchObject({ result: 'ok: 0/28 done' })
+
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'clawd-crew', props: pane })
+    expect(await ui.find({ text: /Queue · 27/ })).toBeDefined()
+    await ui.unmount()
+  })
+}
+
+test('with no plan, later calls change nothing and the panel says so', async ($, on) => {
+  engine(on)
+  expect(await $.tool.call({ tool: TOOL, start: 2 } as never)).toMatchObject({ result: 'ignored: no plan yet; send `plan` first' })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'clawd-crew', props: pane })
+  expect(await ui.find({ text: /No job yet/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('past the report limit only a finish is heard', async ($, on) => {
+  engine(on)
+  await $.tool.call(plan as never)
+  // Three pieces allow ten reports; the plan was the first.
+  for (let i = 0; i < 9; i++) await $.tool.call({ tool: TOOL, note: 'still going' } as never)
+  expect(String((await $.tool.call({ tool: TOOL, start: 2 } as never)).result)).toMatch(/^ignored: too many reports/)
+
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'clawd-crew', props: pane })
+  expect(await ui.find({ text: /Working · 1/ })).toBeDefined()
+  expect(await ui.find({ text: /over the limit of 10/ })).toBeDefined()
+  await ui.unmount()
+
+  expect(String((await $.tool.call({ tool: TOOL, finish: true } as never)).result)).toMatch(/^ok: 1\/3 done · 12 reports/)
+})
+
+test('/clawd off stops the panel taking reports, and /clawd on brings it back', async ($, on) => {
+  engine(on)
+  on('tool.register', () => ({ value: { tool: TOOL } as never }))
+  expect((await $.command.run({ command: 'clawd', args: 'off' } as never)).text).toMatch(/is off/)
+  expect(String((await $.tool.call(plan as never)).result)).toMatch(/^off:/)
+
+  expect(await $.command.run({ command: 'clawd', args: 'on' } as never)).toMatchObject({ text: 'Clawd crew is on.' })
+  expect(await $.tool.call(plan as never)).toMatchObject({ result: 'ok: 3 pieces, piece 1 started' })
+})

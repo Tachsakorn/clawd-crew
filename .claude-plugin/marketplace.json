@@ -1,0 +1,5 @@
+{
+  "name": "clawd-crew",
+  "owner": { "name": "Tachsakorn" },
+  "plugins": [{ "name": "clawd-crew", "source": "./" }]
+}
