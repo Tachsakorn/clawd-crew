@@ -515,26 +515,33 @@ export const register: Register = on => {
     const share = jobShare(j)
     const tokens = j.tasks.reduce((sum, t) => sum + t.tokens, 0)
     const numberOf = (t: Task) => j.tasks.indexOf(t) + 1
+    // Two figures people read; the rest sit small at the foot of the pane.
     const stat = (label: string, value: string) => (
       <Box flexDirection="column" flexGrow={1}>
         <Text dimColor size="caption">
           {label}
         </Text>
-        <Text weight="semibold">{value}</Text>
+        <Text weight="semibold" size="heading">
+          {value}
+        </Text>
       </Box>
     )
-    const head = (text: string) => <Text dimColor>{text}</Text>
+    const head = (text: string) => (
+      <Text dimColor size="caption" weight="semibold">
+        {text}
+      </Text>
+    )
     const svg = 'Svg' in ui && e.surface !== 'terminal' ? ui.Svg : null
     const width = Math.max(220, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
-    const textWidth = width - SPRITE_W() - 44
 
-    const row = (t: Task) => {
+    // The piece in hand: a big Clawd at work, its name, its step and its bar.
+    const hero = (t: Task) => {
       const meta = metaOf(t, j, at)
       const name = `${numberOf(t)}. ${t.title}`
       if (!svg) {
         return (
           <Box flexDirection="column">
-            <Text dimColor={t.status === 'planned'}>
+            <Text weight="semibold">
               {GLYPH[t.status]} {name}
             </Text>
             <Text dimColor>
@@ -546,37 +553,67 @@ export const register: Register = on => {
         )
       }
       const Svg = svg
+      const big = width >= 360 ? 3 : 2
+      const barWidth = Math.max(80, width - SPRITE_W(big) - 40)
       return (
-        <Box flexDirection="row" alignItems="center" gap={1}>
-          <Svg source={sprite(t.role, t.status)} alt={ROLE_NAME[t.role]} width={SPRITE_W()} height={SPRITE_H()} />
-          <Box flexDirection="column" flexGrow={1}>
-            <Text weight="semibold" dimColor={t.status === 'planned'}>
+        <Box key={`now-${numberOf(t)}`} borderStyle="round" borderDimColor padding={1} flexDirection="row" alignItems="center" gap={1}>
+          <Svg source={sprite(t.role, t.status, big)} alt={`${ROLE_NAME[t.role]} at work`} width={SPRITE_W(big)} height={SPRITE_H(big)} />
+          <Box flexDirection="column" flexGrow={1} gap={0}>
+            <Text dimColor size="caption">
+              {ROLE_NAME[t.role]}
+            </Text>
+            <Text weight="semibold" size="heading">
               {name}
             </Text>
-            <Box flexDirection="row" gap={1}>
-              <Text size="caption" color={ROLE_COLOR[t.role]}>
-                {ROLE_NAME[t.role]}
-              </Text>
-              {t.note && <Text size="caption">{t.note}</Text>}
-            </Box>
+            {t.note && <Text>{t.note}</Text>}
             <Text size="caption" dimColor>
               {meta}
             </Text>
-            {t.status !== 'planned' && (
-              <Svg
-                source={bar(textWidth, taskRatio(t, at), t.status === 'failed' ? '#888' : ROLE_COLOR[t.role])}
-                alt={`${Math.round(taskRatio(t, at) * 100)}%`}
-                width={textWidth}
-                height={6}
-              />
-            )}
+            <Svg
+              source={bar(barWidth, taskRatio(t, at), ROLE_COLOR[t.role])}
+              alt={`${Math.round(taskRatio(t, at) * 100)}%`}
+              width={barWidth}
+              height={6}
+            />
           </Box>
-          <Text color={t.status === 'done' ? '#4caf7d' : undefined} dimColor={t.status !== 'done'}>
-            {GLYPH[t.status]}
-          </Text>
         </Box>
       )
     }
+
+    // Finished and waiting pieces: one small line each.
+    const line = (t: Task) => {
+      const meta = metaOf(t, j, at)
+      const name = `${numberOf(t)}. ${t.title}`
+      if (!svg) {
+        return (
+          <Text dimColor={t.status === 'planned'}>
+            {GLYPH[t.status]} {name} · {meta}
+          </Text>
+        )
+      }
+      const Svg = svg
+      return (
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Svg source={sprite(t.role, t.status, 1)} alt={ROLE_NAME[t.role]} width={SPRITE_W(1)} height={SPRITE_H(1)} />
+          <Box flexDirection="column" flexGrow={1}>
+            <Text dimColor={t.status === 'planned'}>{name}</Text>
+            <Text size="caption" dimColor>
+              {t.status === 'failed' ? 'Could not be done · ' : ''}
+              {meta}
+            </Text>
+          </Box>
+          <Text dimColor>{GLYPH[t.status]}</Text>
+        </Box>
+      )
+    }
+
+    const footer = [
+      j.pctNow === undefined ? null : `Session ${Math.round(j.pctNow)}% used`,
+      `${fmtTokens(tokens)} new tokens`,
+      j.reports > reportLimit(j.tasks.length)
+        ? `Reports ${j.reports}, over the limit of ${reportLimit(j.tasks.length)}: the panel told Claude to stop`
+        : `Reports ${j.reports} of at most ${reportLimit(j.tasks.length)}`,
+    ].filter(Boolean)
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -584,10 +621,8 @@ export const register: Register = on => {
           {j.title}
         </Text>
         <Box flexDirection="row" gap={2} flexWrap="wrap">
-          {stat('This job used', share ? `${fmtShare(share)} of session` : 'n/a')}
-          {stat('Session now', j.pctNow === undefined ? 'n/a' : `${Math.round(j.pctNow)}% used`)}
           {stat('Time', timeLine(j, at))}
-          {stat('New tokens', fmtTokens(tokens))}
+          {stat('This job used', share ? `${fmtShare(share)} of session` : 'n/a')}
         </Box>
         {svg ? (
           (() => {
@@ -607,15 +642,14 @@ export const register: Register = on => {
           </Text>
         )}
         {running.length > 0 && head(`Working · ${running.length}`)}
-        {running.map(row)}
-        {finished.length > 0 && head(`Done · ${finished.length}`)}
-        {finished.map(row)}
+        {running.map(hero)}
+        {j.endedAt !== undefined && running.length === 0 && head('All done')}
         {planned.length > 0 && head(`Queue · ${planned.length}`)}
-        {planned.map(row)}
+        {planned.map(line)}
+        {finished.length > 0 && head(`Done · ${finished.length}`)}
+        {finished.map(line)}
         <Text size="caption" dimColor>
-          {j.reports > reportLimit(j.tasks.length)
-            ? `Reports from Claude: ${j.reports}, over the limit of ${reportLimit(j.tasks.length)}. The panel told it to stop.`
-            : `Reports from Claude: ${j.reports} of at most ${reportLimit(j.tasks.length)}`}
+          {footer.join(' · ')}
         </Text>
       </Box>
     )

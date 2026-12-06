@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { ROLES, sprite } from './sprites'
 
 const PLUGIN = 'clawd-crew'
 const TOOL = 'mcp__clawd-crew__crew'
@@ -68,6 +69,18 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await mid.unmount()
 
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'clawd-crew', props: pane })
+    // Two figures on top; the rest moved to the small line at the foot.
+    expect(await ui.find({ text: /^Time$/ })).toBeDefined()
+    expect(await ui.find({ text: /^This job used$/ })).toBeDefined()
+    expect(await ui.find({ text: /^New tokens$/ })).toBeUndefined()
+    expect(await ui.find({ text: /^Session now$/ })).toBeUndefined()
+    expect(await ui.find({ text: /Session \d+% used · .* new tokens · Reports 2 of at most 10/ })).toBeDefined()
+    if (surface === 'desktop') {
+      // The piece in hand gets the big card; the others a small line.
+      expect(await ui.find({ key: 'now-2' })).toBeDefined()
+      expect(await ui.find({ key: 'now-1' })).toBeUndefined()
+      expect(await ui.findAll({ type: 'Svg' })).toHaveLength(5) // the job's bar; the big Clawd and its bar; one small Clawd done, one in the queue
+    }
     expect(await ui.find({ text: /Done · 1/ })).toBeDefined()
     expect(await ui.find({ text: /of session/ })).toBeDefined()
     expect(await ui.find({ text: /Queue · 1/ })).toBeDefined()
@@ -132,4 +145,25 @@ test('/clawd off stops the panel taking reports, and /clawd on brings it back', 
 
   expect(await $.command.run({ command: 'clawd', args: 'on' } as never)).toMatchObject({ text: 'Clawd crew is on.' })
   expect(await $.tool.call(plan as never)).toMatchObject({ result: 'ok: 3 pieces, piece 1 started' })
+})
+
+// The drawings themselves: every role in every state.
+test('every Clawd draws within the size a surface takes, and only a working one moves', async () => {
+
+  for (const role of ROLES) {
+    for (const state of ['planned', 'running', 'done', 'failed'] as const) {
+      for (const px of [1, 2, 3]) {
+        const svg = sprite(role, state, px)
+        expect(svg.startsWith('<svg')).toBe(true)
+        expect(svg.length).toBeLessThan(131072)
+        expect(svg.includes('@keyframes')).toBe(state === 'running')
+        // The outline is what keeps white props visible on a light panel.
+        expect(svg.includes('#3b2b24')).toBe(true)
+      }
+    }
+    // Same inputs, same markup: a redraw never restarts the animation.
+    expect(sprite(role, 'running')).toBe(sprite(role, 'running'))
+    // The four states look different.
+    expect(new Set(['planned', 'running', 'done', 'failed'].map(s => sprite(role, s as never))).size).toBe(4)
+  }
 })
