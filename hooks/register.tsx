@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Job, Role, Task } from '../types'
-import { ROLES, ROLE_COLOR, ROLE_NAME, SPRITE_H, SPRITE_W, sprite } from './sprites'
+import { BAND_H, ROLES, ROLE_COLOR, ROLE_NAME, SPRITE_H, SPRITE_W, bandSvg, barSvg, sprite } from './sprites'
 
 const PANE = 'clawd-crew'
 const PANE_TITLE = 'Clawd crew'
@@ -268,11 +268,6 @@ function planOf(input: NonNullable<CrewInput['plan']>, at: number, r: Reading, f
 
 // --- drawing
 
-const bar = (width: number, ratio: number, color: string): string => {
-  const w = Math.max(40, Math.round(width))
-  const fill = Math.round(w * clamp(ratio, 0, 1))
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="6" viewBox="0 0 ${w} 6"><rect width="${w}" height="6" rx="3" fill="#888" fill-opacity=".28"/>${fill > 0 ? `<rect width="${Math.max(6, fill)}" height="6" rx="3" fill="${color}"/>` : ''}</svg>`
-}
 
 const overallRatio = (j: Job, at: number): number =>
   j.tasks.length === 0 ? 0 : j.tasks.reduce((sum, t) => sum + (t.status === 'failed' ? 1 : taskRatio(t, at)), 0) / j.tasks.length
@@ -553,7 +548,7 @@ export const register: Register = on => {
         )
       }
       const Svg = svg
-      const big = width >= 360 ? 3 : 2
+      const big = width >= 360 ? 4 : 3
       const barWidth = Math.max(80, width - SPRITE_W(big) - 40)
       return (
         <Box key={`now-${numberOf(t)}`} borderStyle="round" borderDimColor padding={1} flexDirection="row" alignItems="center" gap={1}>
@@ -570,7 +565,7 @@ export const register: Register = on => {
               {meta}
             </Text>
             <Svg
-              source={bar(barWidth, taskRatio(t, at), ROLE_COLOR[t.role])}
+              source={barSvg(barWidth, taskRatio(t, at), ROLE_COLOR[t.role], t.status === 'running')}
               alt={`${Math.round(taskRatio(t, at) * 100)}%`}
               width={barWidth}
               height={6}
@@ -594,7 +589,7 @@ export const register: Register = on => {
       const Svg = svg
       return (
         <Box flexDirection="row" alignItems="center" gap={1}>
-          <Svg source={sprite(t.role, t.status, 1)} alt={ROLE_NAME[t.role]} width={SPRITE_W(1)} height={SPRITE_H(1)} />
+          <Svg source={sprite(t.role, t.status, 2)} alt={ROLE_NAME[t.role]} width={SPRITE_W(2)} height={SPRITE_H(2)} />
           <Box flexDirection="column" flexGrow={1}>
             <Text dimColor={t.status === 'planned'}>{name}</Text>
             <Text size="caption" dimColor>
@@ -629,7 +624,7 @@ export const register: Register = on => {
             const Svg = svg
             return (
               <Svg
-                source={bar(width, overallRatio(j, at), ACCENT)}
+                source={barSvg(width, overallRatio(j, at), ACCENT, j.endedAt === undefined)}
                 alt={`${doneCount(j)} of ${j.tasks.length} done`}
                 width={width}
                 height={6}
@@ -666,7 +661,12 @@ export const register: Register = on => {
     const width = Math.max(120, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
     if ('Svg' in ui && e.surface !== 'terminal') {
       const Svg = ui.Svg
-      return <Svg source={bar(width, ratio, ACCENT)} alt={label} width={width} height={6} />
+      const current = j.tasks.find(t => t.status === 'running')
+      return current ? (
+        <Svg source={bandSvg(width, ratio, current.role)} alt={`${label} · ${ROLE_NAME[current.role]} painting the bar`} width={width} height={BAND_H} />
+      ) : (
+        <Svg source={barSvg(width, ratio, ACCENT)} alt={label} width={width} height={6} />
+      )
     }
     const cols = Math.max(10, (e.props.bodyColumns || 40) - 2)
     const filled = Math.round(cols * ratio)

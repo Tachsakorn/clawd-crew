@@ -1,6 +1,6 @@
 {
   "name": "clawd-crew",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A panel of six Clawd characters that shows a job as a queue of pieces: who does each, time against the estimate, and the share of the 5-hour session limit it used.",
   "types": "./types/index.d.ts"
 }

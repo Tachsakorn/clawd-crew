@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { ROLES, sprite } from './sprites'
+import { BAND_H, ROLES, bandSvg, barSvg, sprite } from './sprites'
 
 const PLUGIN = 'clawd-crew'
 const TOOL = 'mcp__clawd-crew__crew'
@@ -148,22 +148,46 @@ test('/clawd off stops the panel taking reports, and /clawd on brings it back', 
 })
 
 // The drawings themselves: every role in every state.
-test('every Clawd draws within the size a surface takes, and only a working one moves', async () => {
-
+test('every Clawd draws within the size a surface takes, and its state shows in how it moves', async () => {
   for (const role of ROLES) {
-    for (const state of ['planned', 'running', 'done', 'failed'] as const) {
-      for (const px of [1, 2, 3]) {
+    for (const px of [2, 3, 4]) {
+      for (const state of ['planned', 'running', 'done', 'failed'] as const) {
         const svg = sprite(role, state, px)
         expect(svg.startsWith('<svg')).toBe(true)
         expect(svg.length).toBeLessThan(131072)
-        expect(svg.includes('@keyframes')).toBe(state === 'running')
-        // The outline is what keeps white props visible on a light panel.
+        // The outline round the prop keeps a white prop visible on a light panel.
         expect(svg.includes('#3b2b24')).toBe(true)
+        // Motion stops for people who ask for less of it.
+        expect(svg.includes('prefers-reduced-motion')).toBe(true)
       }
+      // Working: walks and works its prop, on and on.
+      expect(sprite(role, 'running', px)).toMatch(/\.b\{animation:bob[^}]*infinite/)
+      // Done: two hops, then still. Failed: one shake, then grey.
+      expect(sprite(role, 'done', px)).toMatch(/animation:hop [^}]* 2\}/)
+      expect(sprite(role, 'failed', px)).toMatch(/animation:shake [^}]* 1\}/)
+      expect(sprite(role, 'failed', px)).toContain('grayscale(1)')
+      // Waiting: faded, and only the eyes move.
+      expect(sprite(role, 'planned', px)).toContain('opacity=".5"')
+      expect(sprite(role, 'planned', px)).not.toContain('animation:bob')
     }
     // Same inputs, same markup: a redraw never restarts the animation.
     expect(sprite(role, 'running')).toBe(sprite(role, 'running'))
-    // The four states look different.
-    expect(new Set(['planned', 'running', 'done', 'failed'].map(s => sprite(role, s as never))).size).toBe(4)
   }
+})
+
+test('the band paints its bar: a small Clawd with a roller at the end of the fill, light running behind it', () => {
+  const half = bandSvg(400, 0.5, 'artist')
+  expect(half).toContain(`height="${BAND_H}"`)
+  expect(half).toContain('#e06c9f') // the working role's colour
+  expect(half).toContain('<rect y="14" width="200"') // half of 400 is filled
+  expect(half).toContain('animation:sw') // the light
+  expect(half).toContain('prefers-reduced-motion')
+  // The bar moves in whole percents, so small steps do not redraw it.
+  expect(bandSvg(400, 0.501, 'artist')).toBe(half)
+  expect(bandSvg(400, 0.52, 'artist')).not.toBe(half)
+  // At the very start there is nothing to shine yet.
+  expect(bandSvg(400, 0, 'tester')).not.toContain('animation:sw 1')
+  // A plain bar shines only while live.
+  expect(barSvg(300, 0.4, '#4caf7d', true)).toContain('animation:sw')
+  expect(barSvg(300, 0.4, '#4caf7d')).not.toContain('animation')
 })
